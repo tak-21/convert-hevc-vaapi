@@ -1,0 +1,17 @@
+[Nemo Action]
+Active=true
+
+Name=Convert to HEVC (VAAPI)
+Name[de]=In HEVC umwandeln (VAAPI)
+
+Comment=Convert the selected video to HEVC using VAAPI
+Comment[de]=Ausgewähltes Video mit VAAPI in HEVC umwandeln
+
+Exec=<convert-hevc-vaapi.sh --delete --notify %F>
+
+Icon-Name=video-x-generic
+Selection=s
+Extensions=nodirs;
+Quote=double
+Terminal=true
+Dependencies=ffmpeg;ffprobe;awk;
