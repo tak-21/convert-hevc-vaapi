@@ -5,14 +5,16 @@ umwandelt. Es lässt sich über das Kontextmenü von Nemo oder im Terminal
 benutzen.
 
 > **Achtung:** Der Nemo-Eintrag **löscht das Original** nach erfolgreicher
-> Umwandlung. Weitere Ton- und Untertitelspuren gehen dabei verloren, siehe
-> [Einschränkungen](#einschränkungen). Wie man das Original behält, steht unter
+> Umwandlung. Was dabei verloren gehen kann, steht unter
+> [Einschränkungen](#einschränkungen), wie man das Original behält, unter
 > [Original behalten](#original-behalten).
 
 ## Funktionen
 
 - Umwandlung auf der Grafikkarte über VAAPI
-- Der Ton wird unverändert übernommen.
+- Alle Ton- und Untertitelspuren sowie Anhänge wie Schriften bleiben erhalten.
+  Der Ton wird nicht neu kodiert.
+- 10-Bit-Videos bleiben 10 Bit, auch die Farbangaben für HDR.
 - Fortschrittsbalken im Terminal, auf Wunsch Desktop-Meldung bei Fehlern
 - Videos, die schon in HEVC vorliegen, bleiben unverändert.
 - Bei einem Fehler oder Abbruch wird das Original wiederhergestellt.
@@ -28,7 +30,8 @@ sudo apt install ffmpeg vainfo
 ```
 
 Ob die Grafikkarte geeignet ist, zeigt dieser Befehl. In der Ausgabe muss
-`VAProfileHEVCMain` mit `VAEntrypointEncSlice` stehen:
+`VAProfileHEVCMain` mit `VAEntrypointEncSlice` stehen, für 10-Bit-Videos auch
+`VAProfileHEVCMain10`:
 
 ```bash
 vainfo | grep HEVC
@@ -87,10 +90,15 @@ Am Anfang des Skripts:
 
 ## Einschränkungen
 
-- **Spuren:** Übernommen werden nur eine Videospur, eine Tonspur und höchstens
-  eine Untertitelspur. Alle weiteren gehen verloren.
-- **Farbtiefe:** Das Ergebnis hat immer 8 Bit. Bei Quellen mit 10 Bit oder HDR
-  geht Bildinformation verloren.
+- **Videospuren:** Übernommen wird nur die erste. Coverbilder in MP4-Dateien und
+  Datenspuren, etwa GPS-Daten von Actionkameras, gehen verloren.
+- **Untertitel:** Textuntertitel aus MP4-Dateien werden in SRT umgewandelt. Alle
+  anderen werden unverändert kopiert. Passt ein Format nicht in MKV, bricht das
+  Skript ab und stellt das Original wieder her.
+- **Farbtiefe:** Mehr als 10 Bit werden auf 10 Bit reduziert, die Farbauflösung
+  immer auf 4:2:0.
+- **HDR:** Dynamische Angaben wie Dolby Vision oder HDR10+ sind nicht getestet und
+  können verloren gehen.
 - **Qualität:** Jede Umwandlung ist verlustbehaftet.
 - Es wird immer nur eine Datei auf einmal umgewandelt.
 - Getestet auf einer AMD-Grafikkarte mit Mesa-Treiber.
