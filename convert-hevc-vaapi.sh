@@ -123,6 +123,19 @@ cleanup_on_exit() {
 }
 
 
+# Print one property of the first video stream. Some containers, such as
+# MPEG-TS, list a stream twice, so only the first value is used.
+probe_video() {
+    ffprobe \
+        -v error \
+        -select_streams V:0 \
+        -show_entries "stream=$1" \
+        -of default=noprint_wrappers=1:nokey=1 \
+        "$2" |
+        awk 'NF && !found { print; found = 1 }'
+}
+
+
 show_progress_bar() {
     local duration_us="$1"
 
@@ -260,14 +273,7 @@ fi
 
 
 ### Check the video codec BEFORE making any changes to the file.
-video_codec=$(
-    ffprobe \
-        -v error \
-        -select_streams v:0 \
-        -show_entries stream=codec_name \
-        -of default=noprint_wrappers=1:nokey=1 \
-        "$file"
-)
+video_codec=$(probe_video codec_name "$file")
 
 probe_status=$?
 
@@ -328,7 +334,7 @@ fi
 # When the selected input is already filename.mkv, the output path is the
 # original path and is safe because the input will first be renamed.
 # For other input extensions, do not overwrite an existing filename.mkv.
-if [[ "$output" != "$file" && -e "$output" ]]; then
+if [[ "$output" != "$parentpath/$fname" && -e "$output" ]]; then
     fail 5 "Output file already exists: $output"
 fi
 
@@ -370,21 +376,39 @@ if [[ -z "$duration_us" || ! "$duration_us" =~ ^[0-9]+$ ]]; then
     fail 7 "The input duration is invalid: $duration_seconds"
 fi
 
-SOURCE_WIDTH=$(
-    ffprobe -v error \
-        -select_streams v:0 \
-        -show_entries stream=width \
-        -of csv=p=0 \
-        "$tmpfile"
+SOURCE_WIDTH=$(probe_video width "$tmpfile")
+SOURCE_HEIGHT=$(probe_video height "$tmpfile")
+SOURCE_PIX_FMT=$(probe_video pix_fmt "$tmpfile")
+
+# Keep 10 bits per colour channel. Sources with more than 10 bits are
+# reduced to 10, the most that this encoder supports.
+if [[ "$SOURCE_PIX_FMT" =~ (^|[^0-9])(p0)?(9|10|12|14|16|48|64)(le|be)$ ]]; then
+    upload_format="p010"
+    profile="main10"
+else
+    upload_format="nv12"
+    profile="main"
+fi
+
+# Copy subtitles unchanged. Matroska cannot store the MP4 text format, so
+# that one is converted to SRT.
+subtitle_options=(-c:s copy)
+subtitle_index=0
+while IFS= read -r subtitle_codec; do
+    if [[ "$subtitle_codec" == "mov_text" ]]; then
+        subtitle_options+=("-c:s:$subtitle_index" srt)
+    fi
+    ((subtitle_index++))
+done < <(
+    ffprobe \
+        -v error \
+        -select_streams s \
+        -show_entries stream=index,codec_name \
+        -of compact=p=0:nk=1 \
+        "$tmpfile" |
+        awk -F'|' 'NF > 1 && !seen[$1]++ { print $2 }'
 )
 
-SOURCE_HEIGHT=$(
-    ffprobe -v error \
-        -select_streams v:0 \
-        -show_entries stream=height \
-        -of csv=p=0 \
-        "$tmpfile"
-)
 
 printf '\nConverting: %s\n' "$file"
 
@@ -408,12 +432,18 @@ ffmpeg \
     -progress pipe:1 \
     -vaapi_device "$VAAPI_DEVICE" \
     -i "$tmpfile" \
-    -vf 'format=nv12,hwupload' \
+    -map 0:V:0 \
+    -map '0:a?' \
+    -map '0:s?' \
+    -map '0:t?' \
+    -vf "format=$upload_format,hwupload" \
     -c:v hevc_vaapi \
     -c:a copy \
+    -c:t copy \
+    "${subtitle_options[@]}" \
     -rc_mode CQP \
     -global_quality "$QUALITY" \
-    -profile:v main \
+    -profile:v "$profile" \
     -bsf:v "hevc_metadata=width=${SOURCE_WIDTH}:height=${SOURCE_HEIGHT}" \
     -y \
     "$output" |
